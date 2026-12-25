@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Swarm • Browser benchmark</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f4;color:#122e2b;font:16px/1.45 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:32px 20px}header{display:flex;justify-content:space-between;align-items:center;letter-spacing:.12em;font-size:12px;font-weight:700;color:#295856}small{font-size:12px}h1{font-size:clamp(32px,7vw,46px);line-height:1.05;letter-spacing:-.045em;margin:36px 0 16px}p{color:#415655;margin:10px 0 22px}section{padding:20px;background:white;border:1px solid #dce2e0;border-radius:16px;margin-top:20px}input,button,a{display:block;width:100%;border:1px solid #bed1cc;padding:14px;border-radius:10px;font:inherit}label{font-size:14px;font-weight:600}input{margin:6px 0 14px}button,a{cursor:pointer;background:#135a51;color:white;font-weight:650;text-align:center;text-decoration:none;border:0;margin:8px 0}button:disabled{opacity:.55}a{background:#d9eee6;color:#10493f}progress{accent-color:#087d69;width:100%;height:10px;margin:12px 0}article{padding:14px 0;border-top:1px solid #e5eae8;display:flex;justify-content:space-between;gap:10px}b{font-variant-numeric:tabular-nums;text-align:right}footer{font-size:13px;color:#45615d;margin-top:22px}[hidden]{display:none}#status{font-size:14px}
+</style></head>
+<body><main><header><span>SWARM</span><span>BROWSER / 01</span></header>
+<h1>How fast is this device?</h1>
+<p>Compare three small neural networks, memory copies and browser storage. Keep this page visible for the whole run.</p>
+<section><label for="name">Device label</label><input id="name" placeholder="e.g. lab-phone-03" maxlength="60" autocomplete="off">
+<label style="display:flex;align-items:center;gap:10px;margin:14px 0"><input id="training" type="checkbox" style="width:20px;height:20px;margin:0">Include small browser training tests</label>
+<button id="start">Run on this device</button>
+<progress id="bar" max="5" value="0"></progress>
+<div id="status" role="status">Ready · 16 MiB of temporary browser storage</div>
+<div id="results"></div>
+<a id="save" hidden>Save JSON report</a><button id="share" hidden>Share report</button></section>
+<footer>Tests run locally. You control where to send the report. The CPU runs JavaScript with a synthetic neural network. Scores are examples per second. Compare them only to other Browser / 01 runs. Browser storage may be cached.</footer>
+</main><script>
+"use strict";
+const el=id=>document.getElementById(id), tick=()=>new Promise(r=>setTimeout(r,35));
+const rate=n=>Math.round(n*100)/100;
+let file, lastURL;
+function id(){const a=crypto.getRandomValues(new Uint8Array(16));a[6]=a[6]&15|64;a[8]=a[8]&63|128;return Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')}
+function network(n,training){
+ let seed=1337;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296-.5);
+ const w=Float32Array.from({length:n*n},()=>random()/Math.sqrt(n)),v=Float32Array.from({length:n},()=>random()/Math.sqrt(n)),h=new Float32Array(n);
+ const data=Array.from({length:16},()=>Float32Array.from({length:n},random));
+ let count=0, checksum=0;
+ function step(i){
+  const x=data[i%16];let y=0;
+  for(let j=0;j<n;j++){
+   let s=0;for(let k=0;k<n;k++)s+=w[j*n+k]*x[k];
+   h[j]=Math.tanh(s);y+=h[j]*v[j];
+  }
+  if(training){
+   const err=(y-(i%2))*.01;
+   for(let j=0;j<n;j++){
+    const grad=err*v[j]*(1-h[j]*h[j]);v[j]-=err*h[j];
+    for(let k=0;k<n;k++)w[j*n+k]-=grad*x[k];
+   }
+  }
+  checksum+=y;
+ }
+ for(let i=0;i<16;i++)step(i);
+ const start=performance.now();let ms;
+ do{for(let k=0;k<8;k++)step(count++);ms=performance.now()-start}while(ms<2000);
+ if(!Number.isFinite(checksum))throw Error('Nonfinite prediction');
+ return {parameters:w.length+v.length,seconds:ms/1000,examples_per_second:rate(count*1000/ms),checksum};
+}
+function memory(){
+ const a=new Uint8Array(32*1048576).fill(17),b=new Uint8Array(a.length);b.set(a);
+ let i=0,ms;const t=performance.now();
+ do{b.set(a);i++;ms=performance.now()-t}while(ms<1200);
+ if(b[b.length-1]!==17)throw Error('Memory verification failed');
+ return {ram_copy_gib_s:rate(i/32*1000/ms)};
+}
+async function storage(){
+ const key='swarm-'+id();
+ let db;
+ try{
+  db=await new Promise((ok,bad)=>{const req=indexedDB.open(key,1);req.onupgradeneeded=()=>req.result.createObjectStore('data');req.onerror=()=>bad(req.error);req.onsuccess=()=>ok(req.result)});
+  const a=new Uint8Array(16*1048576);for(let i=0;i<a.length;i+=65536)crypto.getRandomValues(a.subarray(i,i+65536));
+  async function run(write){
+   const t=performance.now();
+   const value=await new Promise((ok,bad)=>{
+    const tx=db.transaction('data',write?'readwrite':'readonly'),s=tx.objectStore('data'),req=write?s.put(a,1):s.get(1);
+    tx.oncomplete=()=>ok(req.result);tx.onabort=()=>bad(tx.error||Error('Storage aborted'));
+   });
+   const ms=performance.now()-t;
+   if(!write&&(value.length!==a.length||value[512]!==a[512]))throw Error('Read verification failed');
+   if(ms<=0)throw Error('Clock resolution too low');
+   return rate(16000/ms);
+  }
+  return {storage_write_mib_s:await run(true),storage_read_mib_s:await run(false)};
+ }finally{if(db){db.close();indexedDB.deleteDatabase(key)}}
+}
+el('start').onclick=async()=>{
+ const name=el('name').value.trim();if(!name){el('name').focus();el('status').textContent='Enter a short device label first.';return}
+ if(lastURL)URL.revokeObjectURL(lastURL);
+ const doTrain=el('training').checked;el('bar').max=doTrain?8:5;el('training').disabled=true;el('start').disabled=true;el('name').disabled=true;el('save').hidden=el('share').hidden=true;el('results').replaceChildren();el('bar').value=0;
+ const report={schema:'swarm-capacity-1',run_id:id(),profile:'browser-v1',training_requested:doTrain,hostname:name,system:navigator.userAgent,utc:new Date().toISOString(),rows:[]};
+ let hidden=false;const check=()=>{if(document.hidden)hidden=true};document.addEventListener('visibilitychange',check);
+ async function test(title,meta,fn,fmt){
+  el('status').textContent=title;await tick();
+  let label;
+  try{const values=await fn();report.rows.push({...meta,...values,status:'ok'});label=fmt(values)}
+  catch(e){report.rows.push({...meta,status:'failed',error:String(e)});label='Unavailable'}
+  const a=document.createElement('article'),b=document.createElement('b');a.textContent=title;b.textContent=label;a.append(b);el('results').append(a);el('bar').value++;
+ }
+ try{
+  for(const n of [64,256,512])for(const train of (doTrain?[false,true]:[false])){
+   const kind=train?'training':'inference';
+   await test('Width '+n+' · '+kind,{kind,level:String(n),artifact:'Dense tanh SGD',backend:'JS CPU',threads:1,batch:1,precision:'Float32 weights / Number math'},()=>network(n,train),v=>v.examples_per_second.toLocaleString()+' ex/s');
+  }
+  await test('Memory copy',{kind:'ram',backend:'TypedArray'},memory,v=>v.ram_copy_gib_s+' GiB/s');
+  await test('Storage · write / read',{kind:'storage',backend:'IndexedDB'},storage,v=>v.storage_write_mib_s+' / '+v.storage_read_mib_s+' MiB/s');
+  if(hidden)for(const r of report.rows){if(r.status==='ok'){r.status='interrupted';r.error='Tab was hidden'}}
+  file=new File([JSON.stringify(report,null,2)],report.run_id+'.json',{type:'application/json'});
+  lastURL=URL.createObjectURL(file);el('save').href=lastURL;el('save').download=file.name;el('save').hidden=false;
+  if(navigator.canShare&&navigator.canShare({files:[file]}))el('share').hidden=false;
+  el('status').textContent=hidden?'Tab was hidden. Run again in the foreground.':'Complete · report ready';
+ }catch(e){el('status').textContent=String(e)}
+ finally{document.removeEventListener('visibilitychange',check);el('training').disabled=false;el('start').disabled=false;el('name').disabled=false}
+};
+el('share').onclick=async()=>{try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')el('status').textContent='Use Save JSON report instead.'}};
+</script></body></html>
