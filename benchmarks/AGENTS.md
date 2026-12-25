@@ -7,6 +7,8 @@ throughput, and append one row to `benchmarks/results/results.csv`.
 - Do not change `run.py`, `train_bench.py` or the default sizes. Changed sizes
   make rows incomparable. If something fails, report the error.
 - Ask the user before installing system packages or drivers.
+- The training test peaked at about 8 GB of memory in a CPU run. On machines with
+  less than 12 GB, pass `--skip-train` and say so.
 - Close other heavy programs first, and keep laptops plugged in.
 - Report only numbers the script printed. Leave missing values empty.
 
