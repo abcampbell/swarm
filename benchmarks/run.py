@@ -35,6 +35,10 @@ def physical_cores():
     try:
         if sys.platform == "darwin":
             return int(output(["sysctl", "-n", "hw.physicalcpu"]))
+        if sys.platform == "win32":
+            return int(output(["powershell", "-NoProfile", "-Command",
+                "(Get-CimInstance Win32_Processor | "
+                "Measure-Object NumberOfCores -Sum).Sum"]))
         cores = set()
         for block in Path("/proc/cpuinfo").read_text().split("\n\n"):
             f = dict(

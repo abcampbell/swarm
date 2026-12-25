@@ -29,6 +29,17 @@ throughput, and append one row to `benchmarks/results/results.csv`.
    https://huggingface.co/TheBloke/Llama-2-7B-GGUF . Copy the same file to
    every machine; the CSV records its hash.
 
+## Windows
+- Activate the virtualenv with `.venv\Scripts\activate`.
+- A source build needs Visual Studio's C++ tools and puts the program in
+  `llama.cpp\build\bin\Release\llama-bench.exe`.
+- If you can't install those, use a prebuilt zip from
+  https://github.com/ggml-org/llama.cpp/releases (CUDA build for NVIDIA). Unzip
+  it into a user folder. The CSV records its commit in `llama_build`; compare
+  rows only when that matches, and tell the user which release you used.
+- Pass the full path of `llama-bench.exe` to `--llama-bench`, and put the run
+  command on one line (PowerShell does not accept `\` line breaks).
+
 ## Run (from the repo root)
 ```
 python benchmarks/run.py --label <machine-name> \
